@@ -441,7 +441,14 @@ class EventSourceImpl extends EventTarget implements EventSource {
 
     // Browser tests are failing if we directly call `this.#fetch()`, thus the indirection.
     const fetch = this.#fetch
-    fetch(this.#url, this.#getRequestOptions())
+
+    // A custom `fetch` may throw instead of returning a rejected promise - eg a wrapper whose
+    // header lookup fails before it calls the real one. Calling it inside the executor turns that
+    // into a rejection, so it is reported and retried like any other failed request, instead of
+    // escaping the constructor or the reconnect timer.
+    new Promise<FetchLikeResponse>((resolve) => {
+      resolve(fetch(this.#url, this.#getRequestOptions()))
+    })
       .then(this.#onFetchResponse)
       .catch(this.#onFetchError)
   }
