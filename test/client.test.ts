@@ -1040,6 +1040,52 @@ test('throws on `fetch()` that does not return web-stream', async () => {
   await deferClose(es)
 })
 
+test('[NON-SPEC] emits an error event when `fetch()` throws instead of rejecting', async () => {
+  // A wrapper that computes a header before calling the real `fetch` throws synchronously when
+  // that computation fails, rather than returning a rejected promise.
+  const throwingFetch: FetchLike = () => {
+    throw new Error('no session token')
+  }
+
+  const onError = getCallCounter<ErrorEvent>({name: 'onError'})
+  const es = new OurEventSource(`${serverUrl}/`, {fetch: throwingFetch})
+
+  es.addEventListener('error', onError.listener)
+  await onError.waitForCallCount(1)
+
+  expect(onError.lastArg).toMatchObject({type: 'error', message: 'no session token'})
+  expect(es.readyState).toBe(OurEventSource.CONNECTING)
+  await deferClose(es)
+})
+
+test('[NON-SPEC] keeps reconnecting when `fetch()` throws instead of rejecting on a reconnect', async () => {
+  let fetchCalls = 0
+  const flakyFetch: FetchLike = () => {
+    fetchCalls++
+    if (fetchCalls === 2) {
+      throw new Error('token refresh failed')
+    }
+
+    // The first stream ends right away, with a 1 ms reconnection time so the test does not wait
+    // 3 s; the one after the failed reconnect stays open.
+    const body = fetchCalls === 1 ? 'retry: 1\n\n' : new ReadableStream()
+    return Promise.resolve(new Response(body, {headers: {'content-type': 'text/event-stream'}}))
+  }
+
+  const onOpen = getCallCounter<Event>({name: 'onOpen'})
+  const errors: (string | undefined)[] = []
+  const es = new OurEventSource(`${serverUrl}/`, {fetch: flakyFetch})
+
+  es.addEventListener('open', onOpen.listener)
+  es.addEventListener('error', (event) => errors.push(event.message))
+  await onOpen.waitForCallCount(2)
+
+  expect(fetchCalls).toBe(3)
+  expect(errors).toEqual([undefined, 'token refresh failed'])
+  expect(es.readyState).toBe(OurEventSource.OPEN)
+  es.close()
+})
+
 test('[NON-SPEC] emits an error event and reconnects when `fetch()` rejects with a cyclic cause', async () => {
   const url = `${serverUrl}/`
 
