@@ -9,6 +9,18 @@ on:
         default: false
 
 jobs:
+  lintProof:
+    name: 'Lint (fork proof only)'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run lint
+      - run: npx oxfmt --check src/EventSource.ts test/client.test.ts
+
   testBrowser:
     name: 'Test: Browsers'
     timeout-minutes: 15
