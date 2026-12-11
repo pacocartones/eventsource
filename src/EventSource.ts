@@ -546,9 +546,11 @@ class EventSourceImpl extends EventTarget implements EventSource {
   #onFetchError = (err: Error & {type?: string}) => {
     this.#controller = undefined
 
-    // An abort from `close()` reaches this handler after `close()` has set the state to CLOSED,
-    // so `#scheduleReconnect()` ignores it. Any other abort, such as a timeout in a custom `fetch`,
-    // is a failed connection and reconnects like other fetch errors.
+    // We expect abort errors when the user manually calls `close()` - ignore those
+    if (err.name === 'AbortError' || err.type === 'aborted') {
+      return
+    }
+
     this.#scheduleReconnect(flattenError(err))
   }
 
